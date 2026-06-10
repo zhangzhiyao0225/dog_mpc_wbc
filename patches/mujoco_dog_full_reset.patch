@@ -1,0 +1,69 @@
+diff --git a/src/mj/src/mujoco_node/src/MujocoMsgHandler.cpp b/src/mj/src/mujoco_node/src/MujocoMsgHandler.cpp
+index a0b5fe8..7f799a9 100644
+--- a/src/mj/src/mujoco_node/src/MujocoMsgHandler.cpp
++++ b/src/mj/src/mujoco_node/src/MujocoMsgHandler.cpp
+@@ -289,23 +289,50 @@ void MujocoMsgHandler::drop_old_message()
+ 
+ void MujocoMsgHandler::sim_msg_callback(const custom_msgs::msg::ToSimMsg::SharedPtr msg)
+ {
+-    if (msg->start_simulation)
++    if (!msg->start_simulation || !sim_ || !sim_->m_ || !sim_->d_)
+     {
+-        for (size_t k = 0; k < msg->actuators_name.size(); k++)
++        return;
++    }
++
++    const std::unique_lock<std::recursive_mutex> lock(sim_->mtx);
++
++    // Prefer the named standing keyframe so the floating base is restored
++    // together with qvel, ctrl, applied forces, contacts, and simulation time.
++    const int reload_key_id = mj_name2id(sim_->m_, mjOBJ_KEY, "reload_pose");
++    if (reload_key_id >= 0)
++    {
++        mj_resetDataKeyframe(sim_->m_, sim_->d_, reload_key_id);
++    }
++    else
++    {
++        RCLCPP_WARN(rclcpp::get_logger("MuJoCo"), "Keyframe 'reload_pose' not found; using model qpos0.");
++        mj_resetData(sim_->m_, sim_->d_);
++    }
++
++    const size_t count = std::min(msg->actuators_name.size(), msg->initial_joint_positions.size());
++    for (size_t k = 0; k < count; ++k)
++    {
++        const std::string& joint_name = msg->actuators_name[k];
++        const int joint_id = mj_name2id(sim_->m_, mjOBJ_JOINT, joint_name.c_str());
++
++        if (joint_id == -1)
+         {
+-            const std::string& actuator_name = msg->actuators_name[k];
+-            int actuator_id = mj_name2id(sim_->m_, mjOBJ_ACTUATOR, actuator_name.c_str());
+-            int joint_id = mj_name2id(sim_->m_, mjOBJ_JOINT, actuator_name.c_str());
+-
+-            if (actuator_id == -1)
+-            {
+-                RCLCPP_WARN(
+-                    rclcpp::get_logger("MuJoCo"), "Actuator '%s' not found in MuJoCo model.", actuator_name.c_str());
+-                continue;
+-            }
+-            // Get the joint position and velocity directly from qpos and qvel
+-            sim_->d_->qpos[sim_->m_->jnt_qposadr[joint_id]] = msg->initial_joint_positions[k];
++            RCLCPP_WARN(
++                rclcpp::get_logger("MuJoCo"), "Reset joint '%s' not found in MuJoCo model.", joint_name.c_str());
++            continue;
+         }
++
++        sim_->d_->qpos[sim_->m_->jnt_qposadr[joint_id]] = msg->initial_joint_positions[k];
+     }
++
++    if (msg->actuators_name.size() != msg->initial_joint_positions.size())
++    {
++        RCLCPP_WARN(
++            rclcpp::get_logger("MuJoCo"), "Reset message has %zu names but %zu positions; applied %zu entries.",
++            msg->actuators_name.size(), msg->initial_joint_positions.size(), count);
++    }
++
++    mj_forward(sim_->m_, sim_->d_);
++    RCLCPP_INFO(rclcpp::get_logger("MuJoCo"), "Simulation state fully reset.");
+ }
+ }  // namespace Galileo

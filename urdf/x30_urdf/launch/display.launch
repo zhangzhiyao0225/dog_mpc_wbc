@@ -1,0 +1,18 @@
+<launch>
+    <!-- 定义参数，可在启动时通过命令行覆盖，这里也可根据需求设置默认值 -->
+    <arg name="model" />
+    <arg name="gui" default="False" />
+    
+    <!-- 将 URDF 文件加载到参数服务器，这里根据你的文件路径，使用 find 找到功能包，再指定 urdf 文件夹下的 X30.urdf -->
+    <param name="robot_description" textfile="$(find x30_urdf)/urdf/X30.urdf" />
+    <!-- 设置是否使用 GUI 的参数到参数服务器 -->
+    <param name="use_gui" value="$(arg gui)"/>
+    
+    <!-- 启动 joint_state_publisher 节点，发布关节状态 -->
+    <node name="joint_state_publisher" pkg="joint_state_publisher" type="joint_state_publisher" />
+    <!-- 添加map到base_link的固定变换（仅用于测试） -->
+<node pkg="tf2_ros" type="static_transform_publisher" name="map_to_base_link" 
+      args="0 0 0 0 0 0 map base_link" />
+    <!-- 启动 robot_state_publisher 节点，根据 URDF 和关节状态发布 TF 变换 -->
+    <node name="robot_state_publisher" pkg="robot_state_publisher" type="robot_state_publisher" />
+</launch>
